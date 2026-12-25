@@ -35,6 +35,36 @@ jobs:
           fi
           echo "Upstream: $tag"
 
+  installer:
+    needs: version
+    if: github.event_name != 'schedule' && needs.version.outputs.publish != 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    container: debian:trixie-slim
+    strategy:
+      matrix:
+        mode: [install, upgrade]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test installation and repeat execution
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          MODE: ${{ matrix.mode }}
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl
+          if [[ "$MODE" == upgrade ]]; then
+            apt-get install -y --no-install-recommends podman
+            podman --version
+          fi
+          ./install.sh
+          [[ $(podman --version) == "podman version ${TAG#v}" ]]
+          ./install.sh | grep -F '无需升级'
+
   build:
     needs: version
     if: needs.version.outputs.publish == 'true' || github.event_name != 'schedule'
