@@ -21,7 +21,9 @@ apt-get build-dep -y --no-install-recommends ./
 dpkg-buildpackage -b -us -uc -nc
 cd ..
 mkdir dist
-mv podman_*_arm64.deb dist/
+for package in podman_*_arm64.deb; do
+    mv "$package" "dist/${package/\~/.}"
+done
 cd dist
 dpkg-deb --info ./*.deb
 sha256sum ./*.deb > SHA256SUMS
