@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+
+export PREFIX = /usr
+export GOFLAGS = -mod=vendor -trimpath
+export DEB_BUILD_OPTIONS = nostrip
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) EXTRA_LDFLAGS="-s -w" podman quadlet rootlessport
+
+override_dh_auto_test:
+	bin/podman --version
+
+override_dh_auto_install:
+	$(MAKE) DESTDIR=$(CURDIR)/debian/podman install.bin install.systemd
+
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start
+
+override_dh_installsystemduser:
+	dh_installsystemduser --no-enable

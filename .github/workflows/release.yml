@@ -1,0 +1,97 @@
+name: Podman for Debian 13 arm64
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      publish: ${{ steps.latest.outputs.publish }}
+    steps:
+      - id: latest
+        name: Check upstream stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/podman-container-tools/podman/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if ! grep -Fxq "$tag" <<< "$releases"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Upstream: $tag"
+
+  build:
+    needs: version
+    if: needs.version.outputs.publish == 'true' || github.event_name != 'schedule'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    outputs:
+      commit: ${{ steps.compile.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: podman-container-tools/podman
+          ref: refs/tags/${{ env.TAG }}
+          path: upstream
+          persist-credentials: false
+      - id: compile
+        name: Build Debian package
+        run: |
+          echo "commit=$(git -C upstream rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          go_version=$(awk '/^go / {split($2, v, "."); print v[1] "." v[2]}' upstream/go.mod)
+          [[ "$go_version" =~ ^[0-9]+\.[0-9]+$ ]]
+          docker run --rm -v "$PWD:/work" -w /work "golang:$go_version-trixie" ./build.sh "$TAG"
+      - name: Install and test in Debian 13
+        run: |
+          docker run --rm --privileged --tmpfs /var/lib/containers \
+            -v "$PWD/dist:/dist:ro" -v "$PWD/test.sh:/test.sh:ro" \
+            debian:trixie-slim /test.sh "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: podman-debian-arm64
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: podman-debian-arm64
+      - name: Publish package and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$TAG" podman_*_arm64.deb SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Podman $TAG · Debian 13 arm64" \
+            --notes "Unofficial Debian 13 arm64 build of [Podman $TAG](https://github.com/podman-container-tools/podman/commit/$COMMIT) with Quadlet."

@@ -1,0 +1,17 @@
+Source: podman
+Section: admin
+Priority: optional
+Maintainer: dream10201 <20334372+dream10201@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), libapparmor-dev, libbtrfs-dev,
+ libgpgme-dev, libseccomp-dev, libsqlite3-dev, libsubid-dev, libsystemd-dev,
+ pkg-config
+Rules-Requires-Root: no
+
+Package: podman
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, ca-certificates, conmon,
+ crun, golang-github-containers-common, netavark, aardvark-dns, nftables, catatonit
+Recommends: uidmap, passt, dbus-user-session
+Description: Container engine with Quadlet for Debian 13
+ Podman manages OCI containers, images, pods, and volumes.
+ Includes system and user Quadlet generators and systemd units.
